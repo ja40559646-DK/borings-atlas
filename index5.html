@@ -2,162 +2,42 @@
 <html lang="da">
 <head>
     <meta charset="UTF-8">
-    <title>Boring-Søger: Jupiter Checkpoint 2026</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Borings-Analysator | Professionelt Værktøj</title>
+    
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
     <style>
-        body { display: flex; height: 100vh; margin: 0; font-family: 'Segoe UI', sans-serif; background: #eef2f3; }
-        #sidebar { width: 380px; padding: 20px; background: #ffffff; border-right: 1px solid #ccc; z-index: 1000; overflow-y: auto; }
+        :root { --primary: #2c3e50; --accent: #3498db; --success: #27ae60; }
+        body { display: flex; height: 100vh; margin: 0; font-family: 'Segoe UI', Roboto, sans-serif; background: #f4f7f6; }
+        
+        #sidebar { 
+            width: 400px; padding: 25px; background: white; 
+            border-right: 1px solid #ddd; box-shadow: 4px 0 15px rgba(0,0,0,0.05);
+            display: flex; flex-direction: column; z-index: 1000;
+        }
+
         #map { flex-grow: 1; }
-        .control-group { margin-bottom: 20px; padding: 15px; background: #f9f9f9; border-radius: 8px; border: 1px solid #ddd; }
-        .autocomplete-container { position: relative; }
-        input[type="text"] { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
-        .suggestions-list { position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #ddd; z-index: 2000; max-height: 200px; overflow-y: auto; }
-        .suggestion-item { padding: 10px; cursor: pointer; border-bottom: 1px solid #eee; font-size: 0.9em; }
-        .suggestion-item:hover { background: #3498db; color: white; }
-        .stats { font-weight: bold; margin: 10px 0; color: #2c3e50; }
-        .btn-fetch { background: #27ae60; color: white; border: none; padding: 12px; width: 100%; font-weight: bold; cursor: pointer; border-radius: 4px; }
-        #log-point-info { font-size: 0.8em; background: #fffde7; padding: 8px; border: 1px solid #fff59d; margin-top: 10px; border-radius: 4px; }
-    </style>
-</head>
-<body>
 
-<div id="sidebar">
-    <h2>Projekt Opsætning</h2>
-    <div class="control-group">
-        <h3>1. Find Lokation</h3>
-        <div class="autocomplete-container">
-            <input type="text" id="addressInput" placeholder="Søg adresse..." autocomplete="off">
-            <div id="suggestions" class="suggestions-list"></div>
-        </div>
-        <div id="log-point-info">
-            <strong>Projekt-Pin:</strong> <span id="pinCoords">Ikke sat</span>
-        </div>
-    </div>
-    <div class="control-group">
-        <h3>2. Radius & Boringer</h3>
-        <label>Søgeområde: <strong id="radiusVal">2000</strong> m</label>
-        <input type="range" id="radiusSlider" min="100" max="10000" step="100" value="2000">
-        <div id="counter" class="stats">Klar</div>
-    </div>
-    <div class="control-group">
-        <button id="fetchDataBtn" class="btn-fetch" disabled>Log punkt og fortsæt</button>
-    </div>
-</div>
+        .card { 
+            background: #fdfdfd; border: 1px solid #e0e0e0; 
+            padding: 15px; border-radius: 10px; margin-bottom: 20px;
+        }
 
-<div id="map"></div>
+        h2 { margin-top: 0; color: var(--primary); font-size: 1.4rem; }
+        label { display: block; margin-bottom: 8px; font-weight: 600; color: #555; }
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-    let map, projectPin, searchCircle, boreholeLayer;
-    let currentCenter = null;
+        input[type="text"] { 
+            width: 100%; padding: 12px; border: 1px solid #ccc; 
+            border-radius: 6px; box-sizing: border-box; font-size: 1rem;
+        }
 
-    map = L.map('map').setView([56, 11], 7);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-    boreholeLayer = L.layerGroup().addTo(map);
+        .suggestions-list { 
+            background: white; border: 1px solid #ddd; border-radius: 0 0 6px 6px;
+            max-height: 200px; overflow-y: auto; position: absolute; width: 350px; z-index: 2000;
+        }
+        .suggestion-item { padding: 10px; cursor: pointer; border-bottom: 1px solid #eee; }
+        .suggestion-item:hover { background: var(--accent); color: white; }
 
-    const addrInput = document.getElementById('addressInput');
-    const suggestionsEl = document.getElementById('suggestions');
-    const radiusSlider = document.getElementById('radiusSlider');
-    const counterEl = document.getElementById('counter');
-
-    // DAWA Autocomplete
-    addrInput.addEventListener('input', async (e) => {
-        const query = e.target.value;
-        if (query.length < 3) return;
-        const resp = await fetch(`https://api.dataforsyningen.dk/adresser/autocomplete?q=${encodeURIComponent(query)}`);
-        const data = await resp.json();
-        suggestionsEl.innerHTML = '';
-        data.forEach(item => {
-            const div = document.createElement('div');
-            div.className = 'suggestion-item';
-            div.innerText = item.tekst;
-            div.onclick = () => selectAddress(item);
-            suggestionsEl.appendChild(div);
-        });
-    });
-
-    async function selectAddress(item) {
-        addrInput.value = item.tekst;
-        suggestionsEl.innerHTML = '';
-        const resp = await fetch(item.adresse.href);
-        const data = await resp.json();
-        setupProject(data.adgangsadresse.adgangspunkt.koordinater[1], data.adgangsadresse.adgangspunkt.koordinater[0]);
-    }
-
-    function setupProject(lat, lng) {
-        currentCenter = [lat, lng];
-        if (projectPin) map.removeLayer(projectPin);
-        if (searchCircle) map.removeLayer(searchCircle);
-
-        projectPin = L.marker([lat, lng], {draggable: true}).addTo(map);
-        searchCircle = L.circle([lat, lng], {radius: parseInt(radiusSlider.value), color: '#3498db', fillOpacity: 0.1}).addTo(map);
-        
-        document.getElementById('pinCoords').innerText = lat.toFixed(5) + ", " + lng.toFixed(5);
-        
-        projectPin.on('dragend', (e) => {
-            currentCenter = [e.target.getLatLng().lat, e.target.getLatLng().lng];
-            searchCircle.setLatLng(currentCenter);
-            document.getElementById('pinCoords').innerText = currentCenter[0].toFixed(5) + ", " + currentCenter[1].toFixed(5);
-            fetchBoreholes();
-        });
-
-        map.setView(currentCenter, 14);
-        fetchBoreholes();
-    }
-
-    // --- GEUS WFS JSONP HANDLING ---
-    function fetchBoreholes() {
-        if (!currentCenter) return;
-        boreholeLayer.clearLayers();
-        counterEl.innerText = "Søger i Jupiter...";
-
-        const radius = parseInt(radiusSlider.value);
-        const bbox = getBBox(currentCenter[0], currentCenter[1], radius);
-        const bboxStr = `${bbox.minLng},${bbox.minLat},${bbox.maxLng},${bbox.maxLat},EPSG:4326`;
-        
-        // URL rettet til text/javascript format som kræves af SDFI for JSONP
-        const url = `https://api.dataforsyningen.dk/geus_jupiter_wfs?` + 
-                    `SERVICE=WFS&VERSION=1.1.0&REQUEST=GetFeature&` +
-                    `TYPENAME=geus_jupiter_wfs:boring&` +
-                    `OUTPUTFORMAT=text/javascript&` +
-                    `BBOX=${bboxStr}&MAXFEATURES=500&` +
-                    `format_options=callback:parseResponse`;
-
-        const oldScript = document.getElementById('jsonp-script');
-        if (oldScript) oldScript.remove();
-
-        const script = document.createElement('script');
-        script.id = 'jsonp-script';
-        script.src = url;
-        script.onerror = () => { counterEl.innerText = "Fejl ved kontakt til server."; };
-        document.body.appendChild(script);
-    }
-
-    window.parseResponse = function(data) {
-        const features = data.features || [];
-        counterEl.innerText = `Boringer fundet: ${features.length}`;
-        document.getElementById('fetchDataBtn').disabled = (features.length === 0);
-
-        features.forEach(f => {
-            const latlng = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
-            L.circleMarker(latlng, {
-                radius: 5, color: '#2c3e50', fillColor: '#34495e', fillOpacity: 0.8, weight: 1
-            }).bindTooltip("DGU: " + (f.properties.dgunr || "Ukendt")).addTo(boreholeLayer);
-        });
-    };
-
-    radiusSlider.addEventListener('change', fetchBoreholes);
-    radiusSlider.addEventListener('input', (e) => {
-        document.getElementById('radiusVal').innerText = e.target.value;
-        if (searchCircle) searchCircle.setRadius(parseInt(e.target.value));
-    });
-
-    function getBBox(lat, lng, radiusM) {
-        const degPerM = 1 / 111320;
-        const latD = radiusM * degPerM;
-        const lngD = (radiusM * degPerM) / Math.cos(lat * Math.PI / 180);
-        return { minLat: lat - latD, maxLat: lat + latD, minLng: lng - lngD, maxLng: lng + lngD };
-    }
-</script>
-</body>
-</html>
+        .stats-box { text-align: center; padding: 15px; border-radius: 8px; font-weight: bold; margin-bottom: 10px; }
+        .ready { background: #e8f
